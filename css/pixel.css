@@ -1075,6 +1075,10 @@ html.px-ui:not([data-theme="dark"]) .share-bar-warning { color: #7A5A00; }
 }
 .share-code-label { grid-column: 1 / -1; font-family: var(--px-label); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
 .share-code { font-family: var(--px-label); font-size: 1.3rem; letter-spacing: 0.12em; color: var(--heading); white-space: nowrap; }
+.share-pass { padding: 4px 0; border: 0; background: none; text-align: left; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.share-qr { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; margin-bottom: 14px; padding: 12px; border: 2px solid var(--px-line); background: var(--lav-25); }
+.share-qr .qr { flex: none; width: 190px; height: 190px; }
+.share-qr .hint { flex: 1 1 180px; margin: 0; }
 .share-link-row { display: flex; gap: 8px; }
 .share-link-row input { flex: 1; min-width: 0; }
 .share-code-input { font-family: var(--px-label); font-size: 1.2rem; letter-spacing: 0.18em; text-transform: uppercase; }
