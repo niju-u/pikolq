@@ -1873,7 +1873,8 @@ const App = (() => {
     modal = { ctx: active, onChange, onSave, onAction };
     if (!el.modal.open) el.modal.showModal();
     if (onChange) onChange();
-    const first = el.modalBody.querySelector('input:not([type="hidden"]), select');
+    // Not read-only boxes (the share link): focusing one would scroll the pop-up past what's above it
+    const first = el.modalBody.querySelector('input:not([type="hidden"]):not([readonly]), select');
     if (first) first.focus();
   }
 
@@ -3497,7 +3498,7 @@ const App = (() => {
       title: justShared ? 'Session Shared' : 'Shared Session',
       canSave: false,
       body: `
-        <p class="hint share-hint">${justShared ? 'Send the code or link to people who want to watch. ' : ''}${canEdit ? 'Give the passcode only to helpers who should be able to make changes.' : 'Ask the organizer for the passcode if you need to make changes.'}</p>
+        <p class="hint share-hint">${justShared ? 'Send the code or link to people who want to watch, or let them scan the QR code. ' : ''}${canEdit ? 'Give the passcode only to helpers who should be able to make changes.' : 'Ask the organizer for the passcode if you need to make changes.'}</p>
         <div class="share-codes">
           <div class="share-code-box">
             <span class="share-code-label">Code</span>
@@ -3506,10 +3507,14 @@ const App = (() => {
           </div>
           ${canEdit ? `
           <div class="share-code-box">
-            <span class="share-code-label">Passcode</span>
-            <strong class="share-code">${escapeHtml(sh.pass)}</strong>
+            <span class="share-code-label">Passcode · tap to show or hide</span>
+            <button type="button" class="share-code share-pass" data-modal-action="toggle-pass" aria-label="Show passcode">••••••</button>
             <button type="button" class="btn btn-secondary btn-sm" data-copy="${escapeHtml(sh.pass)}" data-copy-label="Passcode copied">Copy</button>
           </div>` : ''}
+        </div>
+        <div class="share-qr">
+          ${Qr.svg(link, `QR code to watch ${state.name}`)}
+          <p class="hint"><strong>Scan to watch.</strong> Point a phone camera at this code, open the link, then tap Join.${canEdit ? ' The passcode isn’t in it.' : ''}</p>
         </div>
         <div class="field">
           <label class="field-label" for="m-share-link">Link to watch</label>
@@ -3519,6 +3524,14 @@ const App = (() => {
           </div>
         </div>
         <p class="share-warning" role="note">${Icons.svg('alert')}<span><strong>The shared copy is deleted after 24 hours without changes</strong> (in ${shareTimeLeft(sh)}). Every change keeps it for another 24 hours.${sh.role === 'owner' ? ' Your own copy on this device is always kept.' : ''}</span></p>`,
+      // Hidden at first, so people scanning the QR code from this screen don't see it
+      onAction: action => {
+        if (action !== 'toggle-pass') return;
+        const btn = q('.share-pass');
+        const show = btn.textContent !== sh.pass;
+        btn.textContent = show ? sh.pass : '••••••';
+        btn.setAttribute('aria-label', show ? `Passcode ${sh.pass}. Hide passcode` : 'Show passcode');
+      },
     });
   }
 
