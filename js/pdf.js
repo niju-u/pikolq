@@ -254,7 +254,7 @@ const PdfExport = (() => {
       columnStyles: {
         0: { cellWidth: 9, fontStyle: 'bold', textColor: PLUM },
         1: { cellWidth: 20, textColor: MUTED },
-        2: { cellWidth: 13, halign: 'center' },
+        2: { cellWidth: data.history.some(h => /\D/.test(h.court)) ? 22 : 13, halign: 'center' },
         6: { cellWidth: 22, halign: 'right', fontStyle: 'bold' },
       },
       didParseCell: cell => {

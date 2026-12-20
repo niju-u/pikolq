@@ -11,7 +11,7 @@ const App = (() => {
       name: '', // shown in the session header and PDF
       startedMs: 0, // exact moment the session started (date and time shown in the session header)
       startedAt: '', // clock time the session started (shown next to the original players)
-      config: null, // { numPlayers, numCourts, matchType, perMatch, activeCourts, idleCourts }
+      config: null, // { numPlayers, numCourts, matchType, perMatch }
       players: [],
       courts: [],
       history: [],
@@ -168,7 +168,7 @@ const App = (() => {
       headStatus: get('head-status'),
       headPlaying: get('head-playing'),
       sessionMeta: get('session-meta'),
-      btnRename: get('btn-rename'),
+      btnEdit: get('btn-edit-session'),
       btnShare: get('btn-share'),
       shareBar: get('share-bar'),
       printCourts: get('print-courts'),
@@ -210,7 +210,7 @@ const App = (() => {
     ctx.share = loadShare(id);
     ctx.syncedJson = ctx.share && !ctx.share.dirty ? JSON.stringify(sessionState) : null;
 
-    // Open/close: the session block is a <section>, not <details>, so the rename button isn't nested inside
+    // Open/close: the session block is a <section>, not <details>, so the edit button isn't nested inside
     // the open/close control. `root.open` behaves like <details>.open (and fires 'toggle') so the rest of the code is unchanged.
     const toggle = get('session-toggle');
     const body = get('session-body');
@@ -233,9 +233,9 @@ const App = (() => {
       },
     });
     syncToggle();
-    // Clicking anywhere on the bar opens/closes it, except the rename button
+    // Clicking anywhere on the bar opens/closes it, except the edit and share buttons
     get('session-head').addEventListener('click', ev => {
-      if (ev.target.closest('[data-el="btn-rename"], [data-el="btn-share"]')) return;
+      if (ev.target.closest('[data-el="btn-edit-session"], [data-el="btn-share"]')) return;
       root.open = !root.open;
     });
 
@@ -283,7 +283,7 @@ const App = (() => {
     const e = ctx.el;
     // View-only shared sessions: editing controls do nothing (and say how to unlock them)
     const editOnly = handler => ev => { if (!blockIfViewOnly(ctx, ev)) handler(ev); };
-    on(ctx, e.btnRename, 'click', editOnly(openRenameSessionModal)); // the header's click handler skips this button
+    on(ctx, e.btnEdit, 'click', editOnly(openEditSessionModal)); // the header's click handler skips this button
     on(ctx, e.btnShare, 'click', onShareButton);
     on(ctx, e.shareBar, 'click', onShareBarClick);
     on(ctx, e.courtsGrid, 'click', ev => {
@@ -451,6 +451,7 @@ const App = (() => {
           number: Number.isInteger(h.number) && h.number > 0 ? h.number : i + 1,
           timeLabel: typeof h.timeLabel === 'string' ? h.timeLabel : '',
           courtId: Number.isInteger(h.courtId) ? h.courtId : 0,
+          courtName: typeof h.courtName === 'string' ? h.courtName : undefined,
           team1Score: both ? t1 : null,
           team2Score: both ? t2 : null,
           team1Names: Array.isArray(h.team1Names) ? h.team1Names.map(n => (typeof n === 'string' ? Scheduler.normalizeName(n) || n : n)) : undefined,
@@ -462,6 +463,8 @@ const App = (() => {
     const perTeam = Scheduler.playersPerMatch(s.config.matchType) / 2;
     const onCourt = new Set();
     s.courts.forEach(c => {
+      if (typeof c.name !== 'string' || !c.name.trim()) delete c.name;
+      else c.name = c.name.trim().slice(0, Session.MAX_COURT_NAME);
       const m = c.activeMatch;
       if (!m) return;
       const all = (m.team1 || []).concat(m.team2 || []);
@@ -898,7 +901,7 @@ const App = (() => {
     fresh.startedAt = Session.timeLabelNow(new Date(fresh.startedMs));
     const ctx = addSessionToPage(Storage.newId(), fresh);
     ctx.root.open = true;
-    state.config = { numPlayers: d.numPlayers, numCourts: d.numCourts, matchType: d.matchType, ...setup };
+    state.config = { numPlayers: d.numPlayers, numCourts: d.numCourts, matchType: d.matchType, perMatch: setup.perMatch };
     state.players = generatePlayers(d.names.slice(0, d.numPlayers));
     state.courts = generateCourts(d.numCourts);
     state.history = [];
@@ -979,9 +982,10 @@ const App = (() => {
     if (!target) return;
     const courtId = parseInt(target.dataset.courtId, 10);
     const court = state.courts.find(c => c.id === courtId);
+    const action = target.dataset.action;
+    if (court && action === 'edit-court') return openEditCourtModal(court); // works on an open court too
     if (!court || !court.activeMatch) return;
 
-    const action = target.dataset.action;
     if (action === 'select-winner') {
       selectWinner(court, target.dataset.team);
     } else if (action === 'change-winner') {
@@ -1085,6 +1089,7 @@ const App = (() => {
       dateISO: localDateISO(now),
       timeLabel: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
       courtId: court.id,
+      courtName: court.name, // as it was at match time (undefined: "Court N")
       matchType: state.config.matchType,
       team1: m.team1,
       team2: m.team2,
@@ -1638,7 +1643,7 @@ const App = (() => {
     let text = waiting.length ? `Next up, please get ready: ${joinNames(waiting)}.` : 'Next up:';
     if (again.length) {
       const courts = [...new Set(again.map(p => Session.locate(state, p.id).courtId))];
-      const where = courts.length === 1 ? `Court ${courts[0]}` : 'court';
+      const where = courts.length === 1 ? Session.courtNameById(state, courts[0]) : 'court';
       const who = joinNames(again.map(p => p.name));
       text += `${waiting.length ? ' Also' : ''} ${who}, who ${again.length === 1 ? 'is' : 'are'} playing on ${where} now and will play again.`;
     }
@@ -1659,7 +1664,7 @@ const App = (() => {
   /** "Court 2: Ana and Ben, versus Cara and Dan." */
   function courtLine(c) {
     const side = ids => joinNames(ids.map(playerName));
-    return { text: `Court ${c.id}: ${side(c.activeMatch.team1)}, versus ${side(c.activeMatch.team2)}.`, pause: 500 };
+    return { text: `${Session.courtName(c)}: ${side(c.activeMatch.team1)}, versus ${side(c.activeMatch.team2)}.`, pause: 500 };
   }
 
   /** Say who is playing on one court (its own Announce Players button). Works even when Voice is off. */
@@ -1935,7 +1940,7 @@ const App = (() => {
   function playerStatus(p) {
     if (!Queue.isActive(p)) return { key: 'removed', label: p.leftAt ? `Left · ${p.leftAt}` : 'Removed' };
     const loc = renderCache ? renderCache.loc.get(p.id) : Session.locate(state, p.id);
-    if (loc) return { key: 'playing', label: `Playing · Court ${loc.courtId}` };
+    if (loc) return { key: 'playing', label: `Playing · ${Session.courtNameById(state, loc.courtId)}` };
     const pos = renderCache
       ? renderCache.waitPos.get(p.id)
       : Session.waitingOrder(state).findIndex(w => w.id === p.id) + 1;
@@ -1970,7 +1975,7 @@ const App = (() => {
 
     const removeBlock = loc
       ? `<button type="button" class="btn btn-danger-ghost" disabled>Remove from session</button>
-         <p class="hint">${escapeHtml(p.name)} is playing on Court ${loc.courtId}. Swap them out or complete the match before removing them.</p>`
+         <p class="hint">${escapeHtml(p.name)} is playing on ${escapeHtml(Session.courtNameById(state, loc.courtId))}. Swap them out or complete the match before removing them.</p>`
       : `<button type="button" class="btn btn-danger-ghost" data-modal-action="remove">${Icons.svg('trash')}Remove from session</button>
          <p class="hint">They stay on the session record (marked as left, with the time), keeping their stats and match history. You can restore them later.</p>`;
 
@@ -2114,7 +2119,7 @@ const App = (() => {
       if (c.id === court.id || !c.activeMatch) return;
       const opts = c.activeMatch.team1.concat(c.activeMatch.team2)
         .map(id => `<option value="${id}">${escapeHtml(playerName(id))} — ${teamLabel(Session.locate(state, id).team)}</option>`).join('');
-      groups.push(`<optgroup label="Court ${c.id}">${opts}</optgroup>`);
+      groups.push(`<optgroup label="${escapeHtml(Session.courtName(c))}">${opts}</optgroup>`);
     });
     const waiting = Session.waitingOrder(state);
     if (waiting.length) {
@@ -2123,7 +2128,7 @@ const App = (() => {
 
     if (!groups.length) {
       openModal({
-        title: `Swap Players · Court ${court.id}`,
+        title: `Swap Players · ${Session.courtName(court)}`,
         body: '<p class="empty-note">There is no one on another court or in the waiting list to swap with.</p>',
         canSave: false,
       });
@@ -2133,12 +2138,12 @@ const App = (() => {
     let plan = null;
     let splits = [];
     openModal({
-      title: `Swap Players · Court ${court.id}`,
+      title: `Swap Players · ${Session.courtName(court)}`,
       saveLabel: 'Swap Players',
       body: `
         <div class="modal-stack">
           <div class="field">
-            <span class="field-label">Player on Court ${court.id}</span>
+            <span class="field-label">Player on ${escapeHtml(Session.courtName(court))}</span>
             <div class="choice-list">${sourceRadios}</div>
           </div>
           <label class="field">
@@ -2160,7 +2165,7 @@ const App = (() => {
         } else {
           const lines = [];
           plan.assignments.forEach((teams, cid) => {
-            lines.push(`<div class="preview-line"><span class="preview-court">Court ${cid}</span> ${matchLine(teams, new Set([fromId, toId]))}</div>`);
+            lines.push(`<div class="preview-line"><span class="preview-court">${escapeHtml(Session.courtNameById(state, cid))}</span> ${matchLine(teams, new Set([fromId, toId]))}</div>`);
           });
           if (!Session.locate(state, toId)) {
             lines.push(`<div class="preview-line preview-note">${escapeHtml(playerName(fromId))} goes back to the waiting list.</div>`);
@@ -2216,7 +2221,7 @@ const App = (() => {
     let proposed = current;
     let splits = [];
     openModal({
-      title: `Edit Pairing · Court ${court.id}`,
+      title: `Edit Pairing · ${Session.courtName(court)}`,
       body: `
         <div class="modal-stack">
           ${doubles ? `<div class="field"><span class="field-label">Who partners with whom</span><div class="choice-list">${arrangementCards}</div></div>` : ''}
@@ -2438,22 +2443,112 @@ const App = (() => {
     }, WIPE_IN);
   }
 
-  function openRenameSessionModal() {
+  // ---------- editing a session or a court ----------
+
+  /** Ask before ending matches that have no result yet. Returns true to go ahead. */
+  function confirmEndMatches(courts) {
+    if (!courts.length) return true;
+    const one = courts.length === 1;
+    return confirm(`End the match${one ? '' : 'es'} on ${joinNames(courts.map(Session.courtName))} without a result?\n\nNothing is added to the stats or history, and the players go back to the waiting list. To keep a result, cancel and complete the match first.`);
+  }
+
+  /** Change a running session: its name, number of courts and match type. Players and stats are kept. */
+  function openEditSessionModal() {
+    const { numCourts, matchType } = state.config;
+    const readSettings = () => ({ numCourts: Number(q('#m-courts').value), matchType: q('#m-match-type').value });
     openModal({
-      title: 'Rename Session',
-      saveLabel: 'Save Name',
+      title: 'Edit Session',
       body: `
-        <div class="field">
-          <label class="field-label" for="m-session-name">Session name</label>
-          <input type="text" id="m-session-name" maxlength="${MAX_SESSION_NAME}" value="${escapeHtml(state.name)}" autocomplete="off" />
+        <div class="modal-stack">
+          <label class="field">
+            <span class="field-label">Session name</span>
+            <input type="text" id="m-session-name" maxlength="${MAX_SESSION_NAME}" value="${escapeHtml(state.name)}" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span class="field-label">Number of courts</span>
+            <input type="number" id="m-courts" min="1" max="${Scheduler.MAX_COURTS}" step="1" inputmode="numeric" value="${numCourts}" />
+          </label>
+          <label class="field">
+            <span class="field-label">Match type</span>
+            <select id="m-match-type">
+              <option value="doubles" ${matchType === 'doubles' ? 'selected' : ''}>Doubles</option>
+              <option value="singles" ${matchType === 'singles' ? 'selected' : ''}>Singles</option>
+            </select>
+          </label>
+          <div class="preview-box" id="m-preview" aria-live="polite"></div>
+          <p class="hint">Players, stats and match history are kept. To rename or remove one court, use the pencil on that court.</p>
         </div>`,
+      onChange: () => {
+        hideModalError();
+        const settings = readSettings();
+        const plan = Session.planSettings(state, settings);
+        if (plan.error) {
+          q('#m-preview').innerHTML = `<div class="preview-error">${escapeHtml(plan.error)}</div>`;
+          return;
+        }
+        const names = courts => joinNames(courts.map(Session.courtName));
+        const lines = [];
+        if (plan.added) lines.push(`${plan.added} ${plural(plan.added, 'court')} added.`);
+        if (plan.removed.length) lines.push(`${names(plan.removed)} removed.`);
+        if (settings.matchType !== matchType) {
+          lines.push(settings.matchType === 'singles'
+            ? 'New matches are singles. Fixed pairs are ignored until you switch back to doubles.'
+            : 'New matches are doubles.');
+        }
+        if (plan.ended.length) lines.push(`The ${plan.ended.length === 1 ? 'match' : 'matches'} on ${names(plan.ended)} will end without a result.`);
+        q('#m-preview').innerHTML = lines.length
+          ? `<div class="preview-title">What changes</div>${lines.map(l => `<div class="preview-line">${escapeHtml(l)}</div>`).join('')}`
+          : '<div class="preview-note">Courts and match type stay the same.</div>';
+      },
       onSave: () => {
         const name = q('#m-session-name').value.trim();
         if (!name) return 'Enter a session name.';
+        const settings = readSettings();
+        const plan = Session.planSettings(state, settings);
+        if (plan.error) return plan.error;
+        if (!confirmEndMatches(plan.ended)) return 'Nothing was changed.';
+        Session.applySettings(state, settings);
         state.name = name;
-        persist();
-        renderSession();
+        commitChange();
+        if (settings.matchType !== matchType) warnStranded();
         return null;
+      },
+    });
+  }
+
+  /** Rename one court, or remove it from the session. */
+  function openEditCourtModal(court) {
+    const name = Session.courtName(court);
+    const removeBlock = state.courts.length === 1
+      ? `<button type="button" class="btn btn-danger-ghost" disabled>Remove court</button>
+         <p class="hint">A session needs at least one court.</p>`
+      : `<button type="button" class="btn btn-danger-ghost" data-modal-action="remove">${Icons.svg('trash')}Remove court</button>
+         <p class="hint">${court.activeMatch ? 'The match in progress ends without a result and its players go back to the waiting list. ' : ''}Past matches on this court stay in the history. You can add a court again from the pencil beside the session name.</p>`;
+    openModal({
+      title: `Edit ${name}`,
+      body: `
+        <div class="modal-stack">
+          <label class="field">
+            <span class="field-label">Court name or number</span>
+            <input type="text" id="m-court-name" maxlength="${Session.MAX_COURT_NAME}" value="${escapeHtml(name)}" placeholder="Court ${court.id}" autocomplete="off" />
+            <span class="hint">Use what your venue calls it, like “5” or “Center Court”. The announcer says this name too.</span>
+          </label>
+          <div class="modal-danger">${removeBlock}</div>
+        </div>`,
+      onSave: () => {
+        const result = Session.renameCourt(state, court.id, q('#m-court-name').value);
+        if (!result.ok) return result.error;
+        commitChange();
+        return null;
+      },
+      onAction: action => {
+        if (action !== 'remove') return;
+        if (court.activeMatch ? !confirmEndMatches([court]) : !confirm(`Remove ${name} from this session?`)) return;
+        const result = Session.removeCourt(state, court.id);
+        if (!result.ok) return showModalError(result.error);
+        closeModal();
+        commitChange();
+        showToast(`${name} was removed.`);
       },
     });
   }
@@ -2586,7 +2681,7 @@ const App = (() => {
       const match = m
         ? `<span class="hp-team">${names(m.team1)}</span><span class="hp-vs">vs</span><span class="hp-team">${names(m.team2)}</span>`
         : '<span class="hp-empty">Waiting for players</span>';
-      return `<li><span class="hp-court">Court ${ct.id}</span>${match}</li>`;
+      return `<li><span class="hp-court">${escapeHtml(Session.courtName(ct))}</span>${match}</li>`;
     }).join('');
   }
 
@@ -2695,9 +2790,11 @@ const App = (() => {
   }
 
   function renderCourtCard(court) {
+    const name = escapeHtml(Session.courtName(court));
     const head = badges => `
       <div class="court-head">
-        <span class="court-tab">Court ${court.id}</span>
+        <span class="court-tab">${name}</span>
+        <button type="button" class="icon-btn court-edit" data-action="edit-court" data-court-id="${court.id}" title="Edit court" aria-label="Edit ${name}">${Icons.svg('pencil')}</button>
         <span class="court-badges">${badges}</span>
       </div>`;
 
@@ -2727,7 +2824,7 @@ const App = (() => {
 
     // Announce Players sits above the teams: full width on phones, on the right of the hint row on PC (see CSS)
     const announce = speech
-      ? `<button type="button" class="btn btn-secondary btn-tool court-announce-top" data-action="announce-court" data-court-id="${court.id}" title="Say out loud who is playing on Court ${court.id}">${Icons.svg('volume')}Announce Players</button>`
+      ? `<button type="button" class="btn btn-secondary btn-tool court-announce-top" data-action="announce-court" data-court-id="${court.id}" title="Say out loud who is playing on ${name}">${Icons.svg('volume')}Announce Players</button>`
       : '';
     const teams = `
       ${announce}
@@ -3720,6 +3817,11 @@ const App = (() => {
 
   // ---- history ----
 
+  /** The Court column in the PDF and print list: just the number for "Court 2", otherwise the court's name. */
+  function historyCourt(h) {
+    return (h.courtName || String(h.courtId)).replace(/^Court (?=\d+$)/, '');
+  }
+
   /** PDF list: one row per match, oldest first (match #1 at the top). */
   function renderHistoryPrint() {
     if (!state.history.length) {
@@ -3739,7 +3841,7 @@ const App = (() => {
           <tr>
             <td class="hp-num">${h.number}</td>
             <td class="hp-time">${escapeHtml(h.timeLabel)}${h.manual ? '<span class="hp-note">Adjusted line-up</span>' : ''}</td>
-            <td class="hp-court">${h.courtId}</td>
+            <td class="hp-court">${escapeHtml(historyCourt(h))}</td>
             <td class="${w1 ? 'hp-win' : 'hp-lose'}">${escapeHtml(t1)}</td>
             <td class="${w1 ? 'hp-lose' : 'hp-win'}">${escapeHtml(t2)}</td>
             <td class="hp-winner">${escapeHtml(w1 ? t1 : t2)}</td>
@@ -3772,7 +3874,7 @@ const App = (() => {
           <article class="history-card${idx === 0 ? ' is-latest' : ''}">
             <div class="history-top">
               <span class="history-num">#${h.number}</span>
-              <span class="history-meta">Court ${h.courtId} · ${escapeHtml(h.timeLabel)}</span>
+              <span class="history-meta">${escapeHtml(h.courtName || `Court ${h.courtId}`)} · ${escapeHtml(h.timeLabel)}</span>
               ${idx === 0 ? '<span class="badge badge-lavender">Latest</span>' : ''}
               ${h.manual ? '<span class="badge badge-plum" title="Line-up was adjusted by the organizer">Adjusted line-up</span>' : ''}
             </div>
@@ -3824,11 +3926,13 @@ const App = (() => {
   /** What every PDF needs: session details and the sponsor images. */
   function pdfBase() {
     const c = state.config;
+    // The match type can be changed mid-session, so list every type that was played
+    const types = new Set(state.history.map(h => h.matchType).concat(c.matchType));
     return {
       sessionName: state.name,
       dateLabel: localDateISO(new Date()),
       courts: c.numCourts,
-      matchType: c.matchType === 'doubles' ? 'Doubles' : 'Singles',
+      matchType: ['doubles', 'singles'].filter(t => types.has(t)).map(t => (t === 'doubles' ? 'Doubles' : 'Singles')).join(' & '),
       sponsorUrl: document.querySelector('a.sponsor').href,
       logoUrl: 'img/pickle-sa-balay.webp',
       watermarkUrl: 'img/pickle-sa-balay-badge.webp',
@@ -3922,7 +4026,7 @@ const App = (() => {
       history: state.history.slice().map(h => ({
         number: h.number,
         time: h.timeLabel || '',
-        court: h.courtId,
+        court: historyCourt(h),
         team1: historyNames(h.team1, h.team1Names),
         team2: historyNames(h.team2, h.team2Names),
         winner: h.winner,

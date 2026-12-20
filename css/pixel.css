@@ -1085,8 +1085,8 @@ html.px-ui:not([data-theme="dark"]) .share-bar-warning { color: #7A5A00; }
 /* View-only shared sessions: hide the editing controls */
 .session-block.is-viewonly :is(
   [data-action="change-winner"], [data-action="complete-match"],
-  [data-action="open-swap"], [data-action="open-pairing"], [data-action="manage-player"], [data-action="restore-player"],
-  [data-move], [data-el="btn-reset-order"], [data-el="btn-add-players"], [data-el="btn-clear-history"], [data-el="btn-rename"],
+  [data-action="open-swap"], [data-action="open-pairing"], [data-action="edit-court"], [data-action="manage-player"], [data-action="restore-player"],
+  [data-move], [data-el="btn-reset-order"], [data-el="btn-add-players"], [data-el="btn-clear-history"], [data-el="btn-edit-session"],
   [data-action="announce-court"], [data-el="btn-announce"], [data-el="btn-voice-settings"], [data-el="btn-rank-stats"]
 ) { display: none !important; } /* the voice announcer is for organizers only */
 .session-block.is-viewonly :is(.court-tools, .court-decision.is-hint) { display: none !important; }

@@ -10,6 +10,7 @@
 
 const Session = (() => {
   const MAX_NAME_LENGTH = Scheduler.MAX_NAME_LENGTH;
+  const MAX_COURT_NAME = 16;
   const TEAMS = ['team1', 'team2'];
 
   // ---------- lookups ----------
@@ -39,6 +40,15 @@ const Session = (() => {
       }
     }
     return null;
+  }
+
+  /** What a court is called: its own name if it has one, otherwise "Court N". */
+  function courtName(court) {
+    return court.name || `Court ${court.id}`;
+  }
+
+  function courtNameById(state, courtId) {
+    return courtName(state.courts.find(c => c.id === courtId) || { id: courtId });
   }
 
   function waitingOrder(state) {
@@ -164,7 +174,7 @@ const Session = (() => {
     if (loc) {
       return {
         ok: false,
-        error: `${p.name} is playing on Court ${loc.courtId}. Swap them out or complete the match before removing them.`,
+        error: `${p.name} is playing on ${courtNameById(state, loc.courtId)}. Swap them out or complete the match before removing them.`,
       };
     }
     clearPartner(state, p);
@@ -287,6 +297,88 @@ const Session = (() => {
     return { ok: true, added, restored };
   }
 
+  // ---------- editing the session and its courts ----------
+
+  /** Check a court's new name. Blank means "Court N", and "5" or "court 5" becomes "Court 5".
+   *  Returns { name } (null for the default name) or { error }. */
+  function validateCourtName(state, courtId, raw) {
+    const own = `Court ${courtId}`;
+    const typed = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ') || own;
+    const number = typed.match(/^(?:court ?)?(\d+)$/i);
+    const name = number ? `Court ${number[1]}` : typed;
+    if (name.length > MAX_COURT_NAME) return { error: `Court name must be ${MAX_COURT_NAME} characters or fewer.` };
+    const key = name.toLowerCase();
+    if (state.courts.some(c => c.id !== courtId && courtName(c).toLowerCase() === key)) {
+      return { error: `Another court is already called "${name}".` };
+    }
+    return { name: name === own ? null : name };
+  }
+
+  function renameCourt(state, courtId, raw) {
+    const court = state.courts.find(c => c.id === courtId);
+    if (!court) return { ok: false, error: 'That court is no longer in this session.' };
+    const check = validateCourtName(state, courtId, raw);
+    if (check.error) return { ok: false, error: check.error };
+    if (check.name) court.name = check.name;
+    else delete court.name;
+    return { ok: true };
+  }
+
+  /** Add an empty court, using the lowest number that is free. */
+  function addCourt(state) {
+    const ids = new Set(state.courts.map(c => c.id));
+    const names = new Set(state.courts.map(c => courtName(c).toLowerCase()));
+    let id = 1;
+    while (ids.has(id) || names.has(`court ${id}`)) id += 1;
+    state.courts.push({ id, activeMatch: null, idleReason: null });
+    state.courts.sort((a, b) => a.id - b.id);
+    state.config.numCourts = state.courts.length;
+  }
+
+  /** Remove a court. A match in progress there ends with no result, and its players go back to the waiting list. */
+  function removeCourt(state, courtId) {
+    if (!state.courts.some(c => c.id === courtId)) return { ok: false, error: 'That court is no longer in this session.' };
+    if (state.courts.length === 1) return { ok: false, error: 'A session needs at least one court.' };
+    state.courts = state.courts.filter(c => c.id !== courtId);
+    state.config.numCourts = state.courts.length;
+    return { ok: true };
+  }
+
+  /** Work out what new settings would do, without changing anything.
+   *  Returns { error } or { added, removed, ended }: how many courts are added, the courts that go,
+   *  and the courts whose match ends with no result. */
+  function planSettings(state, { numCourts, matchType }) {
+    if (!Number.isInteger(numCourts) || numCourts < 1) return { error: 'Number of courts must be a whole number of 1 or more.' };
+    if (numCourts > Scheduler.MAX_COURTS) return { error: `Number of courts can't be more than ${Scheduler.MAX_COURTS}.` };
+    const typeChanged = matchType !== state.config.matchType;
+    const perMatch = Scheduler.playersPerMatch(matchType);
+    if (typeChanged && activeCount(state) < perMatch) {
+      return { error: `${matchType === 'singles' ? 'Singles' : 'Doubles'} requires at least ${perMatch} players.` };
+    }
+    // Open courts go first, then the last courts
+    const removed = state.courts.slice()
+      .sort((a, b) => !!a.activeMatch - !!b.activeMatch || b.id - a.id)
+      .slice(0, Math.max(0, state.courts.length - numCourts))
+      .sort((a, b) => a.id - b.id);
+    return {
+      added: Math.max(0, numCourts - state.courts.length),
+      removed,
+      ended: state.courts.filter(c => c.activeMatch && (typeChanged || removed.includes(c))),
+    };
+  }
+
+  /** Change the number of courts and/or the match type (see planSettings). */
+  function applySettings(state, settings) {
+    const plan = planSettings(state, settings);
+    if (plan.error) return { ok: false, error: plan.error };
+    plan.ended.forEach(c => { c.activeMatch = null; });
+    plan.removed.forEach(c => removeCourt(state, c.id));
+    for (let i = 0; i < plan.added; i++) addCourt(state);
+    state.config.matchType = settings.matchType;
+    state.config.perMatch = Scheduler.playersPerMatch(settings.matchType);
+    return { ok: true };
+  }
+
   // ---------- manual court changes ----------
 
   function copyTeams(m) {
@@ -335,9 +427,9 @@ const Session = (() => {
     const perTeam = Scheduler.playersPerMatch(state.config.matchType) / 2;
     for (const [courtId, teams] of assignments) {
       const court = state.courts.find(c => c.id === courtId);
-      if (!court || !court.activeMatch) return `Court ${courtId} has no match in progress.`;
+      if (!court || !court.activeMatch) return `${courtNameById(state, courtId)} has no match in progress.`;
       if (!TEAMS.every(t => Array.isArray(teams[t]) && teams[t].length === perTeam)) {
-        return `Court ${courtId} must have ${perTeam} player${perTeam === 1 ? '' : 's'} per team.`;
+        return `${courtName(court)} must have ${perTeam} player${perTeam === 1 ? '' : 's'} per team.`;
       }
     }
     const seen = new Set();
@@ -387,7 +479,7 @@ const Session = (() => {
   /** Plan a rearrangement of the same players on one court. */
   function planPairing(state, courtId, team1, team2) {
     const court = state.courts.find(c => c.id === courtId);
-    if (!court || !court.activeMatch) return { error: `Court ${courtId} has no match in progress.` };
+    if (!court || !court.activeMatch) return { error: `${courtNameById(state, courtId)} has no match in progress.` };
     const current = court.activeMatch.team1.concat(court.activeMatch.team2).slice().sort((a, b) => a - b);
     const proposed = team1.concat(team2).slice().sort((a, b) => a - b);
     if (current.length !== proposed.length || current.some((id, i) => id !== proposed[i])) {
@@ -425,6 +517,13 @@ const Session = (() => {
 
   return {
     MAX_NAME_LENGTH,
+    MAX_COURT_NAME,
+    courtName,
+    courtNameById,
+    renameCourt,
+    removeCourt,
+    planSettings,
+    applySettings,
     playerById,
     busyIds,
     locate,

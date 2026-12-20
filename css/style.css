@@ -795,10 +795,14 @@ main {
 }
 
 .btn-tool { font-size: 0.85rem; }
-.court-head .court-tab { white-space: nowrap; }
-/* Narrow court cards (phones): "Winner" only, so "Court N" and the status still fit on one line */
+.court-head .court-tab { min-width: 0; overflow-wrap: anywhere; }
+.court-edit { flex: none; width: 32px; height: 32px; margin-right: auto; }
+.court-edit .icon { width: 15px; height: 15px; }
+/* Narrow court cards (phones): "Winner" only and tighter spacing, so "Court N" and the status still fit on one line */
 @container (max-width: 460px) {
   .court-label-more { display: none; }
+  .court-head { gap: 6px; padding-right: 8px; }
+  .court-head .court-tab { padding-inline: 12px; }
 }
 /* Announce Players sits above the teams. Phones: full width. PC: on the right, beside the "Who won?" hint */
 .court-announce-top { grid-area: announce; }
@@ -1833,7 +1837,7 @@ main {
 .session-head-chips .summary-icon .icon { width: 15px; height: 15px; }
 .session-head-chips .summary-text strong { font-size: 0.9rem; }
 .session-head-chips .summary-text span { font-size: 0.64rem; }
-.session-head-rename { flex: none; }
+.session-head-edit { flex: none; }
 
 /* Who's playing: only shown while the session is collapsed */
 .session-head-playing {
@@ -1876,7 +1880,7 @@ main {
   .session-head { padding: 12px; }
   .session-head-main { order: 1; flex-basis: calc(100% - 100px); }
   .session-head-chevron { order: 0; }
-  .session-head-rename { order: 2; }
+  .session-head-edit { order: 2; }
   .session-head-chips { order: 3; flex: 1 1 100%; justify-content: flex-start; }
   .session-head-playing { order: 4; }
   .session-head-playing li { flex: 1 1 100%; }

@@ -24,8 +24,8 @@
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
 })();
 </script>
-<link rel="stylesheet" href="css/style.css?v=120" />
-<link rel="stylesheet" href="css/pixel.css?v=189" />
+<link rel="stylesheet" href="css/style.css?v=122" />
+<link rel="stylesheet" href="css/pixel.css?v=190" />
 </head>
 <body>
 <script>
@@ -247,7 +247,7 @@
 
     <!-- One copy of this is made for each session -->
     <template id="session-template">
-      <!-- A plain section (not <details>) so the rename button isn't nested inside the open/close control.
+      <!-- A plain section (not <details>) so the edit button isn't nested inside the open/close control.
            The arrow is the real open/close button (named by the session name); clicking anywhere else on the bar also toggles it. -->
       <section class="session-block" open>
         <div class="session-head" data-el="session-head">
@@ -258,7 +258,7 @@
             <p class="session-head-status" data-el="head-status"></p>
           </div>
           <div class="summary-chips session-head-chips" data-el="session-meta"></div>
-          <button type="button" class="icon-btn session-head-rename" data-el="btn-rename" title="Rename session" aria-label="Rename session"><span data-icon="pencil"></span></button>
+          <button type="button" class="icon-btn session-head-edit" data-el="btn-edit-session" title="Edit session" aria-label="Edit session"><span data-icon="pencil"></span></button>
           <button type="button" class="icon-btn session-head-share" data-el="btn-share" title="Share session" aria-label="Share session" hidden><span data-icon="share"></span></button>
           <!-- Who's on court, shown only while the session is collapsed -->
           <ul class="session-head-playing" data-el="head-playing"></ul>
@@ -559,11 +559,11 @@
 <script src="js/scheduler.js?v=94"></script>
 <script src="js/queue.js?v=95"></script>
 <script src="js/storage.js?v=97"></script>
-<script src="js/session.js?v=94"></script>
-<script src="js/pdf.js?v=97"></script>
+<script src="js/session.js?v=95"></script>
+<script src="js/pdf.js?v=98"></script>
 <script src="js/share-config.js?v=3"></script>
 <script src="js/share.js?v=3"></script>
-<script src="js/app.js?v=153"></script>
+<script src="js/app.js?v=154"></script>
 <script src="js/site.js?v=102"></script>
 </body>
 </html>
