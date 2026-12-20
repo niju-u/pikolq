@@ -9,7 +9,9 @@
  *     at least one match, unless there aren't enough rested players to fill the court.
  *     Exception: if the rested players are exactly the group that last played together,
  *     one of them is swapped with a player who just finished (max 2 games in a row).
- *     The "strictRest" option turns this exception off.
+ *     Exception: someone who just finished but is 2 or more games behind the players about
+ *     to go on can go straight back on to catch up (max 2 games in a row).
+ *     The "strictRest" option turns both exceptions off.
  *
  * Also:
  *  - Removed players are never picked.
@@ -175,6 +177,7 @@ const Queue = (() => {
   const MIX_EXTRA_GAME = 40;
   // Mixing limits: games spread allowed before mixing, and players swapped per mix.
   const MIX_MAX_SPREAD = 2;
+  const CATCH_UP_GAP = 2; // this many games behind lets a player skip their rest
   const MIX_MAX_SWAPS = 1;
   // How many tied players/pairs to consider when looking for variety.
   const POOL_CAP = 14;
@@ -408,6 +411,22 @@ const Queue = (() => {
     return best && { team1: best.team1, team2: best.team2 };
   }
 
+  /**
+   * Players who just finished but are well behind on games, so resting them would widen the gap
+   * (happens when only about one group is waiting, e.g. after a court is added).
+   * Compared with the group the rested players would send on. Fixed partners come back together or not at all.
+   */
+  function catchingUp(rested, tired, perMatch, matchType, byId, currentSeq) {
+    const next = selectPlayers(rested.slice().sort((a, b) => comparePriority(a, b, currentSeq)), perMatch, matchType, byId);
+    if (!next) return [];
+    const limit = Math.max(...next.map(rotationGames)) - CATCH_UP_GAP;
+    const behind = new Set(tired.filter(p => rotationGames(p) <= limit && (p.streak || 0) < 2).map(p => p.id));
+    return tired.filter(p => {
+      const partnerId = activePartnerId(p, byId, matchType);
+      return behind.has(p.id) && (partnerId == null || behind.has(partnerId));
+    });
+  }
+
   /** The match the next free court would get. Used by generateMatch and "Next to play". */
   function planNext(players, busyIds, matchType, currentSeq, manualOrder, seed, options = {}) {
     const perMatch = matchType === 'doubles' ? 4 : 2;
@@ -437,6 +456,12 @@ const Queue = (() => {
         return result({ team1: split.team1, team2: split.team2 });
       }
     } else {
+      // Games come first: let players who are 2+ games behind skip their rest to catch up
+      const behind = strictRest || hasManualOrder(manualOrder) ? [] : catchingUp(rested, tired, perMatch, matchType, byId, currentSeq);
+      if (behind.length) {
+        const plan = chooseMatch(rested.concat(behind), perMatch, matchType, byId, currentSeq, rng);
+        if (plan) return result(plan);
+      }
       // Strict rest skips this swap, so nobody goes straight back on (the same group may repeat instead)
       if (!strictRest && !hasManualOrder(manualOrder) && rested.length === perMatch && fullOrder.length > perMatch) {
         const plan = mixLockedGroup(players, rested, fullOrder, perMatch, matchType, busyIds, currentSeq, rng);
